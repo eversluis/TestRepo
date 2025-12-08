@@ -41,18 +41,54 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run Claude Code
+        id: claude
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-      - name: Enable auto-merge on PR
+      - name: Create PR if branch exists but no PR
         if: success() && github.event_name == 'issue_comment' && github.event.issue.pull_request == null
         run: |
-          # Find the PR created by Claude for this issue
           ISSUE_NUM=${{ github.event.issue.number }}
-          PR_URL=$(gh pr list --search "issue-${ISSUE_NUM}" --json url --jq '.[0].url' || true)
+
+          # Check if a branch was created for this issue
+          BRANCH=$(git branch -r --list "origin/claude/issue-${ISSUE_NUM}-*" | head -1 | sed 's/.*origin\///')
+
+          if [ -z "$BRANCH" ]; then
+            echo "No branch found for issue #$ISSUE_NUM"
+            exit 0
+          fi
+
+          echo "Found branch: $BRANCH"
+
+          # Check if PR already exists
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' || true)
+
+          if [ -n "$EXISTING_PR" ]; then
+            echo "PR #$EXISTING_PR already exists for branch $BRANCH"
+            PR_URL=$(gh pr view "$EXISTING_PR" --json url --jq '.url')
+          else
+            echo "Creating PR for branch $BRANCH"
+            # Get issue title for PR
+            ISSUE_TITLE=$(gh issue view "$ISSUE_NUM" --json title --jq '.title')
+            PR_URL=$(gh pr create \
+              --head "$BRANCH" \
+              --base main \
+              --title "$ISSUE_TITLE" \
+              --body "Closes #$ISSUE_NUM" \
+              --json url --jq '.url' 2>/dev/null || true)
+
+            if [ -n "$PR_URL" ]; then
+              echo "Created PR: $PR_URL"
+            else
+              echo "Failed to create PR or no changes to merge"
+              exit 0
+            fi
+          fi
+
+          # Enable auto-merge
           if [ -n "$PR_URL" ]; then
-            gh pr merge "$PR_URL" --auto --squash
+            gh pr merge "$PR_URL" --auto --squash || true
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
