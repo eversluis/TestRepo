@@ -51,8 +51,11 @@ jobs:
         run: |
           ISSUE_NUM=${{ github.event.issue.number }}
 
+          # Fetch all remote branches
+          git fetch origin
+
           # Check if a branch was created for this issue
-          BRANCH=$(git branch -r --list "origin/claude/issue-${ISSUE_NUM}-*" | head -1 | sed 's/.*origin\///')
+          BRANCH=$(git branch -r --list "origin/claude/issue-${ISSUE_NUM}-*" | head -1 | sed 's/.*origin\///' | xargs)
 
           if [ -z "$BRANCH" ]; then
             echo "No branch found for issue #$ISSUE_NUM"
@@ -62,33 +65,38 @@ jobs:
           echo "Found branch: $BRANCH"
 
           # Check if PR already exists
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' || true)
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)
 
-          if [ -n "$EXISTING_PR" ]; then
+          if [ -n "$EXISTING_PR" ] && [ "$EXISTING_PR" != "null" ]; then
             echo "PR #$EXISTING_PR already exists for branch $BRANCH"
             PR_URL=$(gh pr view "$EXISTING_PR" --json url --jq '.url')
           else
             echo "Creating PR for branch $BRANCH"
-            # Get issue title for PR
             ISSUE_TITLE=$(gh issue view "$ISSUE_NUM" --json title --jq '.title')
-            PR_URL=$(gh pr create \
+
+            # Create PR and capture any errors
+            PR_OUTPUT=$(gh pr create \
               --head "$BRANCH" \
               --base main \
               --title "$ISSUE_TITLE" \
-              --body "Closes #$ISSUE_NUM" \
-              --json url --jq '.url' 2>/dev/null || true)
+              --body "Closes #$ISSUE_NUM" 2>&1) || true
 
-            if [ -n "$PR_URL" ]; then
+            echo "PR creation output: $PR_OUTPUT"
+
+            # Extract URL if PR was created
+            if echo "$PR_OUTPUT" | grep -q "github.com"; then
+              PR_URL=$(echo "$PR_OUTPUT" | grep -o 'https://github.com[^ ]*')
               echo "Created PR: $PR_URL"
             else
-              echo "Failed to create PR or no changes to merge"
+              echo "Failed to create PR: $PR_OUTPUT"
               exit 0
             fi
           fi
 
           # Enable auto-merge
           if [ -n "$PR_URL" ]; then
-            gh pr merge "$PR_URL" --auto --squash || true
+            echo "Enabling auto-merge for $PR_URL"
+            gh pr merge "$PR_URL" --auto --squash || echo "Auto-merge not enabled (may need branch protection)"
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
