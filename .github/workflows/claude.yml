@@ -93,10 +93,10 @@ jobs:
             fi
           fi
 
-          # Enable auto-merge
+          # Merge PR using PAT to trigger dependency-tracker workflow
           if [ -n "$PR_URL" ]; then
-            echo "Enabling auto-merge for $PR_URL"
-            gh pr merge "$PR_URL" --auto --squash || echo "Auto-merge not enabled (may need branch protection)"
+            echo "Merging PR: $PR_URL"
+            GH_TOKEN="${{ secrets.PAT_TOKEN }}" gh pr merge "$PR_URL" --squash --delete-branch || echo "Merge failed or already merged"
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
