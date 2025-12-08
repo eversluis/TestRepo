@@ -27,6 +27,17 @@ jobs:
           # Close the original issue
           gh issue close "$ISSUE_NUM" --comment "Completed via PR #${{ github.event.pull_request.number }}" || true
 
+          # Function to unblock an issue (add ready-to-process label and @claude comment)
+          unblock_issue() {
+            local ISSUE_NUM=$1
+            echo "Unblocking issue #$ISSUE_NUM"
+            gh issue edit "$ISSUE_NUM" --remove-label "blocked" --add-label "ready-to-process"
+            # Add @claude comment to trigger the workflow
+            gh issue comment "$ISSUE_NUM" --body "Dependencies resolved. Ready for implementation.
+
+@claude"
+          }
+
           # Find issues that depend on this one (search for "Dependencies: #X" in body)
           DEPENDENT_ISSUES=$(gh issue list --state open --label "blocked" --json number,body \
             --jq ".[] | select(.body | contains(\"#$ISSUE_NUM\")) | .number")
@@ -50,8 +61,7 @@ jobs:
             done
 
             if [ "$ALL_RESOLVED" = true ]; then
-              echo "Unblocking issue #$DEP_ISSUE"
-              gh issue edit "$DEP_ISSUE" --remove-label "blocked" --add-label "ready-to-process"
+              unblock_issue "$DEP_ISSUE"
             fi
           done
 
@@ -78,7 +88,7 @@ jobs:
 
                 if [ -z "$DEPS" ]; then
                   echo "Unblocking issue #$NUM (no dependencies)"
-                  gh issue edit "$NUM" --remove-label "blocked" --add-label "ready-to-process"
+                  unblock_issue "$NUM"
                 else
                   # Check if all dependencies are closed
                   ALL_CLOSED=true
@@ -92,7 +102,7 @@ jobs:
 
                   if [ "$ALL_CLOSED" = true ]; then
                     echo "Unblocking issue #$NUM (all dependencies closed)"
-                    gh issue edit "$NUM" --remove-label "blocked" --add-label "ready-to-process"
+                    unblock_issue "$NUM"
                   fi
                 fi
               done
