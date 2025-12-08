@@ -32,10 +32,7 @@ jobs:
             local ISSUE_NUM=$1
             echo "Unblocking issue #$ISSUE_NUM"
             gh issue edit "$ISSUE_NUM" --remove-label "blocked" --add-label "ready-to-process"
-            # Add @claude comment to trigger the workflow
-            gh issue comment "$ISSUE_NUM" --body "Dependencies resolved. Ready for implementation.
-
-@claude"
+            gh issue comment "$ISSUE_NUM" --body $'Dependencies resolved. Ready for implementation.\n\n@claude'
           }
 
           # Find issues that depend on this one (search for "Dependencies: #X" in body)
