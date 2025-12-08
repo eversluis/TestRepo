@@ -5,8 +5,6 @@ on:
     types: [created]
   pull_request_review_comment:
     types: [created]
-  issues:
-    types: [labeled]
   pull_request_review:
     types: [submitted]
   pull_request:
@@ -18,11 +16,8 @@ jobs:
       github.actor != 'claude[bot]' &&
       (
         (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-        (
-          github.event_name == 'issues' &&
-          github.event.label.name == 'ready-to-process' &&
-          contains(github.event.issue.body, '@claude')
-        )
+        (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude'))
       )
     runs-on: ubuntu-latest
     permissions:
@@ -37,11 +32,11 @@ jobs:
           fetch-depth: 0
 
       - name: Add in-progress label
-        if: github.event_name == 'issues'
+        if: github.event_name == 'issue_comment' && github.event.issue.pull_request == null
         run: |
           gh issue edit ${{ github.event.issue.number }} \
             --remove-label "ready-to-process" \
-            --add-label "in-progress"
+            --add-label "in-progress" 2>/dev/null || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -51,7 +46,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
       - name: Enable auto-merge on PR
-        if: success()
+        if: success() && github.event_name == 'issue_comment' && github.event.issue.pull_request == null
         run: |
           # Find the PR created by Claude for this issue
           ISSUE_NUM=${{ github.event.issue.number }}
